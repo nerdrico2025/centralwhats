@@ -41,11 +41,19 @@ interface RotaPermitida {
 /**
  * INVARIANTE: nenhuma entrada aqui pode ter `role: 'owner'`.
  *
- * Chave de serviço é sempre `agent` — privilégio mínimo absoluto. Foi por
- * isso que `GET /templates` saiu desta lista: aquele mount é `ownerOnly`, e
- * incluí-lo obrigaria a chave a carregar `owner` só para consultar
- * sincronização. Quem envia não precisa disso: se o template não estiver
- * sincronizado, o próprio envio devolve 400 dizendo exatamente isso.
+ * Chave de serviço é sempre `agent` — privilégio mínimo absoluto. Isto
+ * continua valendo mesmo para rotas cujo mount é `ownerOnly` (como
+ * `templates`): `requireOwner` (ver util.ts) deixa passar uma chave nestas
+ * rotas SEM lhe dar o papel `owner` — ele só confia que, chegando com
+ * `apiKeyId` setado, a request já foi vetada aqui, rota por rota. O papel
+ * gravado em `auth.role` continua sendo `agent` sempre.
+ *
+ * `GET /templates` foi incluída porque é leitura de metadado (nome,
+ * categoria, idioma, componentes) de templates JÁ APROVADOS pela Meta — não
+ * é dado de negócio sensível, e o escopo é igual ou menor do que o que a
+ * chave já tem via `POST /messages` (que já pode enviar qualquer template da
+ * instância). `POST /templates/sync` (fala com a Meta, grava no banco)
+ * continua FORA — isso é ação de gestão, não leitura.
  *
  * Há teste travando esta invariante — ver tests/apikeys.test.ts.
  */
@@ -55,6 +63,12 @@ export const ROTAS_PERMITIDAS: RotaPermitida[] = [
     re: /^\/instances\/([^/]+)\/messages\/?$/,
     role: 'agent', // envio não é rota de gestão (mount ownerOnly: false)
     descricao: 'POST /api/instances/:id/messages',
+  },
+  {
+    method: 'GET',
+    re: /^\/instances\/([^/]+)\/templates\/?$/,
+    role: 'agent', // leitura de metadado já aprovado — escopo ≤ ao de enviar
+    descricao: 'GET /api/instances/:id/templates',
   },
 ];
 

@@ -269,7 +269,9 @@ describe('lista branca de rotas (deny-by-default)', () => {
     expect(rotaPermitida('POST', '/instances/abc/messages')?.rota.role).toBe('agent');
 
     expect(rotaPermitida('GET', '/instances/abc/messages')).toBeNull(); // verbo errado
-    expect(rotaPermitida('GET', '/instances/abc/templates')).toBeNull(); // ownerOnly: fora
+    // GET /templates é leitura de metadado aprovado — liberada com role agent.
+    expect(rotaPermitida('GET', '/instances/abc/templates')?.rota.role).toBe('agent');
+    expect(rotaPermitida('POST', '/instances/abc/templates/sync')).toBeNull(); // gestão: fora
     expect(rotaPermitida('POST', '/instances/abc/campaigns')).toBeNull();
     expect(rotaPermitida('POST', '/instances/abc/contacts')).toBeNull();
     expect(rotaPermitida('POST', '/instances/abc/messages/extra')).toBeNull();
@@ -298,13 +300,37 @@ describe('lista branca de rotas (deny-by-default)', () => {
       expect(res.status, `POST ${caminho} com API key`).toBe(403);
     }
 
-    // Templates é ownerOnly e ficou FORA da lista branca (privilégio mínimo
-    // absoluto): a chave leva o mesmo 403 das demais rotas de gestão. Quem
-    // envia descobre template não sincronizado pelo 400 do próprio envio.
+    // POST /templates/sync continua de gestão (fala com a Meta, grava no
+    // banco) e FORA da lista branca — mesmo 403 das demais rotas acima.
     await request(app)
-      .get(`/api/instances/${inst.id}/templates`)
+      .post(`/api/instances/${inst.id}/templates/sync`)
       .set('Authorization', `Bearer ${chave.key}`)
       .expect(403);
+  });
+
+  it('chave lê templates (GET) mas não sincroniza (POST /sync)', async () => {
+    const a = await registrarOrg('Org A', 'a@a.com');
+    const inst = await criarInstancia(a.token, 'Loja A', '5511000000001');
+    const chave = await criarChave(a.token, inst.id);
+
+    // Leitura liberada: escopo ≤ ao que a chave já tem via POST /messages.
+    const res = await request(app)
+      .get(`/api/instances/${inst.id}/templates`)
+      .set('Authorization', `Bearer ${chave.key}`)
+      .expect(200);
+    expect(res.body).toEqual([]);
+
+    // Sincronizar com a Meta continua exigindo owner (JWT), não chave.
+    await request(app)
+      .post(`/api/instances/${inst.id}/templates/sync`)
+      .set('Authorization', `Bearer ${chave.key}`)
+      .expect(403);
+
+    // E o dono, via JWT, continua sem restrição nenhuma nas duas rotas.
+    await request(app)
+      .get(`/api/instances/${inst.id}/templates`)
+      .set('Authorization', `Bearer ${a.token}`)
+      .expect(200);
   });
 
   it('chave não escala privilégio: não lista nem cria outras chaves', async () => {
