@@ -28,14 +28,28 @@ export function getAuth(req: Request): AuthInfo {
   return auth;
 }
 
-/** Middleware de papel: só owner passa (agent → 403). */
+/**
+ * Middleware de papel: só owner passa (agent → 403) — COM UMA EXCEÇÃO.
+ *
+ * Se a request carrega `apiKeyId`, ela já passou pela lista branca
+ * deny-by-default de `apiKeyAuth.ts` (ver ROTAS_PERMITIDAS) PARA ESTA ROTA
+ * EXATA — método + caminho batidos um a um antes de chegar aqui. Exigir
+ * `owner` de novo seria redundante e, pior, contraditório: bloquearia uma
+ * rota que a própria whitelist acabou de liberar para papel `agent`.
+ *
+ * Isto NÃO abre a rota para usuário humano com papel `agent` (JWT): só
+ * `apiKeyAuth.ts` seta `apiKeyId`, e só para requests que bateram um regex
+ * de ROTAS_PERMITIDAS. Ampliar o alcance de uma chave continua sendo SÓ
+ * questão de editar aquela lista — este middleware não decide nada novo.
+ */
 export function requireOwner(req: Request, res: Response, next: NextFunction): void {
   const auth = (req as Request & { auth?: AuthInfo }).auth;
   if (!auth) {
     res.status(401).json({ error: 'Não autenticado' });
     return;
   }
-  if (auth.role !== 'owner') {
+  const apiKeyId = (req as Request & { apiKeyId?: string }).apiKeyId;
+  if (auth.role !== 'owner' && !apiKeyId) {
     res.status(403).json({ error: 'Apenas o dono da organização pode fazer isso' });
     return;
   }
